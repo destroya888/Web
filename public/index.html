@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paste</title>
+<style>
+  :root { color-scheme: dark }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 1.5rem; background: #0f0f12; color: #eaeaea }
+  h1 { font-size: 1.3rem; margin: 0 0 1rem }
+  textarea { width: 100%; height: 170px; box-sizing: border-box; background: #17171c; color: #eaeaea;
+             border: 1px solid #2b2b33; border-radius: 8px; padding: .75rem; font-family: ui-monospace, monospace; font-size: .85rem }
+  input[type=file] { margin: .8rem 0; font-size: .9rem }
+  label { display: block; font-size: .85rem; color: #bbb; margin: .4rem 0 .8rem }
+  button { padding: .7rem 1.1rem; border-radius: 8px; border: 0; background: #4c6ef5; color: #fff; font-weight: 600 }
+  button:disabled { opacity: .45 }
+  #out { margin-top: 1rem; display: none }
+  #url { width: 100%; box-sizing: border-box; background: #17171c; color: #9ad; border: 1px solid #2b2b33;
+         border-radius: 8px; padding: .7rem; font-size: .8rem }
+  #hint { font-size: .78rem; color: #888; margin-top: .5rem }
+  a { color: #8aa }
+</style>
+</head>
+<body>
+  <h1>Pegar código o subir .lua</h1>
+  <textarea id="code" placeholder="-- pega aquí el Lua"></textarea>
+  <input type="file" id="file" accept=".lua,.txt">
+  <label><input type="checkbox" id="obf" checked> Ofuscar antes de guardar (recomendado)</label>
+  <div><button id="go" disabled>Crear</button></div>
+
+  <div id="out">
+    <input id="url" readonly>
+    <div id="hint">En Delta: <code>loadstring(game:HttpGet("ENLACE"))()</code> · <a href="/admin">borrar pastes</a></div>
+  </div>
+
+<script>
+  const code = document.getElementById("code");
+  const file = document.getElementById("file");
+  const obf = document.getElementById("obf");
+  const go = document.getElementById("go");
+  const out = document.getElementById("out");
+  const url = document.getElementById("url");
+
+  const refresh = () => { go.disabled = !(code.value.trim() || file.files.length); };
+  code.addEventListener("input", refresh);
+  file.addEventListener("change", refresh);
+
+  go.addEventListener("click", async () => {
+    go.disabled = true;
+    const fd = new FormData();
+    if (file.files.length) fd.append("file", file.files[0]);
+    else fd.append("code", code.value);
+    fd.append("obf", obf.checked ? "1" : "0");
+
+    try {
+      const r = await fetch("/api/create", { method: "POST", body: fd });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || "error");
+      url.value = data.url;
+      out.style.display = "block";
+    } catch (e) {
+      alert(e.message);
+      go.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
