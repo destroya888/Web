@@ -3,66 +3,229 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Paste</title>
+<title>Destroya</title>
 <style>
-  :root { color-scheme: dark }
-  body { font-family: system-ui, sans-serif; margin: 0; padding: 1.5rem; background: #0f0f12; color: #eaeaea }
-  h1 { font-size: 1.3rem; margin: 0 0 1rem }
-  textarea { width: 100%; height: 170px; box-sizing: border-box; background: #17171c; color: #eaeaea;
-             border: 1px solid #2b2b33; border-radius: 8px; padding: .75rem; font-family: ui-monospace, monospace; font-size: .85rem }
-  input[type=file] { margin: .8rem 0; font-size: .9rem }
-  label { display: block; font-size: .85rem; color: #bbb; margin: .4rem 0 .8rem }
-  button { padding: .7rem 1.1rem; border-radius: 8px; border: 0; background: #4c6ef5; color: #fff; font-weight: 600 }
-  button:disabled { opacity: .45 }
-  #out { margin-top: 1rem; display: none }
-  #url { width: 100%; box-sizing: border-box; background: #17171c; color: #9ad; border: 1px solid #2b2b33;
-         border-radius: 8px; padding: .7rem; font-size: .8rem }
-  #hint { font-size: .78rem; color: #888; margin-top: .5rem }
-  a { color: #8aa }
+  *{box-sizing:border-box}
+  :root{
+    --cyan:#63d2ff; --blue:#2f7fd8; --ink:#e8f2ff; --dim:#8ea6c4;
+    --glass:rgba(10,20,34,.66); --line:rgba(120,190,255,.18);
+  }
+  html,body{height:100%}
+  body{
+    margin:0; color:var(--ink); font:16px/1.5 ui-sans-serif,system-ui,sans-serif;
+    background:#04070d; overflow-x:hidden;
+  }
+  body::before{
+    content:""; position:fixed; inset:0; z-index:-2;
+    background:url("/img/bg.jpg") center/cover no-repeat;
+    transform:scale(1.04);
+  }
+  body::after{
+    content:""; position:fixed; inset:0; z-index:-1;
+    background:
+      radial-gradient(120% 70% at 50% 0%, rgba(40,110,190,.30), transparent 62%),
+      linear-gradient(180deg, rgba(3,7,14,.50), rgba(3,6,12,.88) 60%, #03060c);
+  }
+  .wrap{max-width:640px;margin:0 auto;padding:26px 16px 60px}
+  .brand{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    font-size:11px;letter-spacing:.42em;text-transform:uppercase;color:var(--dim);margin-bottom:18px
+  }
+  .brand b{color:var(--cyan);letter-spacing:.42em}
+  .card{
+    background:linear-gradient(180deg,var(--glass),rgba(6,12,22,.86));
+    border:1px solid var(--line); border-radius:18px; padding:16px;
+    backdrop-filter:blur(18px) saturate(1.15); -webkit-backdrop-filter:blur(18px) saturate(1.15);
+    box-shadow:0 30px 70px -28px rgba(0,25,60,.95), inset 0 1px 0 rgba(255,255,255,.07);
+  }
+  h1{font-size:15px;font-weight:600;margin:0 0 12px;letter-spacing:.02em;color:#cfe6ff}
+  .drop{
+    border:1px dashed rgba(120,190,255,.28); border-radius:14px; padding:16px;
+    text-align:center; color:var(--dim); font-size:13px; transition:.2s; cursor:pointer;
+    background:rgba(255,255,255,.02);
+  }
+  .drop.over{border-color:var(--cyan);background:rgba(99,210,255,.08);color:var(--ink)}
+  .drop strong{color:var(--cyan);font-weight:600}
+  textarea{
+    width:100%;min-height:180px;margin-top:12px;resize:vertical;
+    background:rgba(3,8,16,.72);color:var(--ink);border:1px solid rgba(120,190,255,.14);
+    border-radius:14px;padding:13px;font:13px/1.55 ui-monospace,SFMono-Regular,monospace;
+  }
+  textarea:focus{outline:none;border-color:rgba(99,210,255,.45)}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;flex-wrap:wrap}
+  .count{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .switch{display:flex;align-items:center;gap:9px;font-size:12.5px;color:#c8dcf3;cursor:pointer;user-select:none}
+  .switch input{position:absolute;opacity:0;pointer-events:none}
+  .switch span{
+    width:40px;height:22px;border-radius:99px;background:rgba(120,150,190,.24);
+    border:1px solid rgba(120,190,255,.2);position:relative;transition:.22s;flex:none;
+  }
+  .switch span::after{
+    content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;
+    background:#9fb6d0;transition:.22s;
+  }
+  .switch input:checked + span{background:linear-gradient(90deg,var(--blue),var(--cyan));border-color:transparent}
+  .switch input:checked + span::after{transform:translateX(18px);background:#fff}
+  button{
+    font:inherit;font-weight:600;border:0;border-radius:12px;padding:12px 18px;cursor:pointer;
+    color:#031018;background:linear-gradient(135deg,var(--cyan),#8ee0ff);
+    box-shadow:0 12px 26px -12px rgba(99,210,255,.8);transition:.18s;
+  }
+  button:hover:not(:disabled){transform:translateY(-1px)}
+  button:disabled{opacity:.4;box-shadow:none;cursor:not-allowed}
+  .ghost{background:rgba(255,255,255,.05);color:#cfe6ff;border:1px solid var(--line);box-shadow:none}
+  #out{margin-top:14px;display:none}
+  #out.show{display:block}
+  .field{
+    width:100%;background:rgba(3,8,16,.8);border:1px solid var(--line);border-radius:12px;
+    padding:11px;color:#9fe0ff;font:12px/1.4 ui-monospace,monospace;
+  }
+  .actions{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .actions button{padding:10px 14px;font-size:13px}
+  .hint{font-size:11.5px;color:var(--dim);margin-top:9px;line-height:1.6}
+  .hint code{color:#a9d8ff}
+  footer{margin-top:22px;display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim)}
+  footer a{color:#9ec6ea;text-decoration:none}
+  #toast{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,90px);z-index:50;
+    background:rgba(8,18,30,.95);border:1px solid var(--line);border-radius:11px;
+    padding:11px 16px;font-size:13px;opacity:0;transition:.28s;pointer-events:none;
+  }
+  #toast.show{transform:translate(-50%,0);opacity:1}
 </style>
 </head>
 <body>
-  <h1>Pegar código o subir .lua</h1>
-  <textarea id="code" placeholder="-- pega aquí el Lua"></textarea>
-  <input type="file" id="file" accept=".lua,.txt">
-  <label><input type="checkbox" id="obf" checked> Ofuscar antes de guardar (recomendado)</label>
-  <div><button id="go" disabled>Crear</button></div>
+<div class="wrap">
+  <div class="brand"><span><b>DESTROYA</b></span><span id="stat">—</span></div>
 
-  <div id="out">
-    <input id="url" readonly>
-    <div id="hint">En Delta: <code>loadstring(game:HttpGet("ENLACE"))()</code> · <a href="/admin">borrar pastes</a></div>
+  <div class="card">
+    <h1>Pega el Lua o suelta el archivo</h1>
+
+    <div class="drop" id="drop">
+      <strong>Toca aquí</strong> para elegir un <code>.lua</code><br>o arrástralo encima
+    </div>
+    <input type="file" id="file" accept=".lua,.txt" hidden>
+
+    <textarea id="code" placeholder="-- tu script aquí"></textarea>
+
+    <div class="row">
+      <label class="switch">
+        <input type="checkbox" id="obf" checked><span></span> Ofuscar
+      </label>
+      <span class="count" id="count">0 / 512 KB</span>
+    </div>
+
+    <div class="row">
+      <button id="go" disabled>Crear enlace</button>
+    </div>
+
+    <div id="out">
+      <input class="field" id="url" readonly>
+      <div class="actions">
+        <button id="copy">Copiar enlace</button>
+        <button class="ghost" id="copyLoad">Copiar loadstring</button>
+        <button class="ghost" id="open">Abrir</button>
+      </div>
+      <div class="hint" id="load"></div>
+    </div>
   </div>
 
+  <footer><span>Destroya Hub</span><a href="/admin">panel</a></footer>
+</div>
+
+<div id="toast"></div>
+
 <script>
-  const code = document.getElementById("code");
-  const file = document.getElementById("file");
-  const obf = document.getElementById("obf");
-  const go = document.getElementById("go");
-  const out = document.getElementById("out");
-  const url = document.getElementById("url");
+const code = document.getElementById("code");
+const file = document.getElementById("file");
+const drop = document.getElementById("drop");
+const obf  = document.getElementById("obf");
+const go   = document.getElementById("go");
+const out  = document.getElementById("out");
+const url  = document.getElementById("url");
+const load = document.getElementById("load");
+const count = document.getElementById("count");
+const toast = document.getElementById("toast");
 
-  const refresh = () => { go.disabled = !(code.value.trim() || file.files.length); };
-  code.addEventListener("input", refresh);
-  file.addEventListener("change", refresh);
+const MAX = 512 * 1024;
+let toastT;
 
-  go.addEventListener("click", async () => {
-    go.disabled = true;
-    const fd = new FormData();
-    if (file.files.length) fd.append("file", file.files[0]);
-    else fd.append("code", code.value);
-    fd.append("obf", obf.checked ? "1" : "0");
+function say(msg){
+  toast.textContent = msg;
+  toast.classList.add("show");
+  clearTimeout(toastT);
+  toastT = setTimeout(() => toast.classList.remove("show"), 2200);
+}
 
-    try {
-      const r = await fetch("/api/create", { method: "POST", body: fd });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || "error");
-      url.value = data.url;
-      out.style.display = "block";
-    } catch (e) {
-      alert(e.message);
-      go.disabled = false;
-    }
-  });
+function sync(){
+  const n = file.files[0] ? file.files[0].size : new Blob([code.value]).size;
+  count.textContent = Math.round(n / 1024) + " / 512 KB";
+  count.style.color = n > MAX ? "#ff8b8b" : "";
+  go.disabled = !(code.value.trim() || file.files.length) || n > MAX;
+}
+
+code.addEventListener("input", sync);
+
+drop.addEventListener("click", () => file.click());
+file.addEventListener("change", () => {
+  if (file.files[0]) { drop.textContent = file.files[0].name; code.value = ""; }
+  sync();
+});
+
+["dragenter","dragover"].forEach(e => drop.addEventListener(e, ev => {
+  ev.preventDefault(); drop.classList.add("over");
+}));
+["dragleave","drop"].forEach(e => drop.addEventListener(e, ev => {
+  ev.preventDefault(); drop.classList.remove("over");
+}));
+drop.addEventListener("drop", ev => {
+  const f = ev.dataTransfer.files[0];
+  if (!f) return;
+  file.files = ev.dataTransfer.files;
+  drop.textContent = f.name;
+  code.value = "";
+  sync();
+});
+
+go.addEventListener("click", async () => {
+  go.disabled = true;
+  go.textContent = "Creando…";
+  const fd = new FormData();
+  if (file.files[0]) fd.append("file", file.files[0]);
+  else fd.append("code", code.value);
+  fd.append("obf", obf.checked ? "1" : "0");
+
+  try {
+    const r = await fetch("/api/create", { method: "POST", body: fd });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "Error");
+    url.value = d.url;
+    load.innerHTML = 'En Delta: <code>loadstring(game:HttpGet("' + d.url + '"))()</code>';
+    out.classList.add("show");
+    say("Enlace creado");
+  } catch (e) {
+    say(e.message);
+  } finally {
+    go.textContent = "Crear enlace";
+    sync();
+  }
+});
+
+document.getElementById("copy").onclick = async () => {
+  await navigator.clipboard.writeText(url.value);
+  say("Enlace copiado");
+};
+document.getElementById("copyLoad").onclick = async () => {
+  await navigator.clipboard.writeText('loadstring(game:HttpGet("' + url.value + '"))()');
+  say("Loadstring copiado");
+};
+document.getElementById("open").onclick = () => window.open(url.value, "_blank");
+
+fetch("/api/stats").then(r => r.json()).then(d => {
+  document.getElementById("stat").textContent = d.total + " pastes";
+}).catch(() => {});
+
+sync();
 </script>
 </body>
 </html>
