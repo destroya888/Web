@@ -6,16 +6,13 @@ const crypto = require("crypto");
 const zlib = require("zlib");
 const luamin = require("luamin");
 
-const DATA = process.env.DATA_DIR || "/data";
-const ADMIN = process.env.ADMIN_TOKEN || "";
+const DATA = process.env.DATA_DIR || "/data/pastes";
 const MAX = 512 * 1024;
 fs.mkdirSync(DATA, { recursive: true });
 
-if (!ADMIN) console.log("[!] ADMIN_TOKEN vacío: /admin queda abierto a cualquiera");
-
 const app = express();
 app.use(express.json({ limit: "1mb" }));
-app.use(express.static("public"));
+app.use(express.static("public", { maxAge: "1h" }));
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX } });
 
@@ -29,11 +26,8 @@ function pack(src) {
   );
 }
 function ofuscar(src) {
-  try {
-    return pack(luamin.minify(src));
-  } catch {
-    return pack(src);
-  }
+  try { return pack(luamin.minify(src)); }
+  catch { return pack(src); }
 }
 
 /* ---------- PNG de ruido ---------- */
@@ -63,8 +57,8 @@ function noisePng(w, h) {
   for (let y = 0; y < h; y++) {
     raw[o++] = 0;
     for (let x = 0; x < w; x++) {
-      const v = 18 + Math.random() * 42;
-      raw[o++] = v; raw[o++] = v; raw[o++] = v + Math.random() * 28;
+      const v = 14 + Math.random() * 40;
+      raw[o++] = v; raw[o++] = v + 8; raw[o++] = v + 30;
     }
   }
   const ihdr = Buffer.alloc(13);
@@ -80,7 +74,7 @@ function noisePng(w, h) {
 
 /* ---------- límite por IP ---------- */
 const hits = new Map();
-function limited(ip, max = 15) {
+function limited(ip, max = 20) {
   const now = Date.now();
   const arr = (hits.get(ip) || []).filter((t) => now - t < 60000);
   arr.push(now);
@@ -88,28 +82,33 @@ function limited(ip, max = 15) {
   return arr.length > max;
 }
 
+const meta = (f) => path.join(DATA, f + ".json");
+
 /* ---------- crear ---------- */
 app.post("/api/create", upload.single("file"), (req, res) => {
-  if (limited(req.ip)) return res.status(429).json({ error: "espera un momento" });
+  if (limited(req.ip)) return res.status(429).json({ error: "Espera un momento" });
 
   let code = "";
   if (req.file) code = req.file.buffer.toString("utf8");
   else if (typeof req.body.code === "string") code = req.body.code;
 
-  if (!code.trim()) return res.status(400).json({ error: "no hay código" });
-  if (Buffer.byteLength(code) > MAX) return res.status(413).json({ error: "máximo 512 KB" });
+  if (!code.trim()) return res.status(400).json({ error: "No hay código" });
+  if (Buffer.byteLength(code) > MAX) return res.status(413).json({ error: "Máximo 512 KB" });
 
   const obf = req.body.obf !== "0";
   const final = obf ? ofuscar(code) : code;
-
   const id = crypto.randomBytes(5).toString("hex");
-  fs.writeFileSync(path.join(DATA, id + ".lua"), final);
-  fs.writeFileSync(
-    path.join(DATA, id + ".json"),
-    JSON.stringify({ id, size: Buffer.byteLength(final), obf, created: Date.now() })
-  );
 
-  res.json({ url: `${req.protocol}://${req.get("host")}/r/${id}`, id, obf });
+  fs.writeFileSync(path.join(DATA, id + ".lua"), final);
+  fs.writeFileSync(meta(id), JSON.stringify({
+    id,
+    name: (req.file && req.file.originalname) || "pegado.txt",
+    size: Buffer.byteLength(final),
+    obf,
+    created: Date.now(),
+  }));
+
+  res.json({ url: `${req.protocol}://${req.get("host")}/r/${id}`, id });
 });
 
 /* ---------- servir ---------- */
@@ -123,7 +122,7 @@ app.get("/r/:id", (req, res) => {
 
   if (wantImage) {
     res.set({ "Content-Type": "image/png", "Cache-Control": "public, max-age=30" });
-    return res.end(noisePng(600, 160));
+    return res.end(noisePng(640, 170));
   }
 
   res.set({
@@ -134,32 +133,24 @@ app.get("/r/:id", (req, res) => {
   res.end(fs.readFileSync(file));
 });
 
-/* ---------- admin ---------- */
-function auth(req, res) {
-  if (!ADMIN || req.query.token !== ADMIN) {
-    res.status(401).json({ error: "token inválido" });
-    return false;
-  }
-  return true;
-}
+/* ---------- panel ---------- */
+app.get("/admin", (req, res) => res.sendFile(path.join(__dirname, "public/admin.html")));
+
+app.get("/api/stats", (req, res) => {
+  const n = fs.readdirSync(DATA).filter((f) => f.endsWith(".lua")).length;
+  res.json({ total: n });
+});
 
 app.get("/api/list", (req, res) => {
-  if (!auth(req, res)) return;
-  const items = fs
-    .readdirSync(DATA)
+  const items = fs.readdirSync(DATA)
     .filter((f) => f.endsWith(".json"))
-    .map((f) => {
-      try { return JSON.parse(fs.readFileSync(path.join(DATA, f), "utf8")); }
-      catch { return null; }
-    })
+    .map((f) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), "utf8")); } catch { return null; } })
     .filter(Boolean)
     .sort((a, b) => b.created - a.created);
   res.json({ items });
 });
 
 app.delete("/api/paste/:id", (req, res) => {
-  if (!auth(req, res)) return;
-  if (limited(req.ip, 60)) return res.status(429).json({ error: "espera" });
   const id = req.params.id.replace(/[^a-z0-9]/g, "");
   for (const ext of [".lua", ".json"]) {
     const p = path.join(DATA, id + ext);
@@ -168,4 +159,9 @@ app.delete("/api/paste/:id", (req, res) => {
   res.json({ ok: true });
 });
 
-app.listen(process.env.PORT ?? 3000);
+app.post("/api/wipe", (req, res) => {
+  for (const f of fs.readdirSync(DATA)) fs.unlinkSync(path.join(DATA, f));
+  res.json({ ok: true });
+});
+
+app.listen(process.env.PORT ?? 8080, "0.0.0.0");
