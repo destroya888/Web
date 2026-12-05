@@ -1,5 +1,4 @@
 const express = require("express");
-const multer = require("multer");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -12,7 +11,7 @@ fs.mkdirSync(DATA, { recursive: true });
 
 const app = express();
 app.set("trust proxy", true);
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "2mb" }));
 app.use((req, res, next) => { console.log(req.method, req.url); next(); });
 app.use(express.static("public", {
   setHeaders: (res, p) => {
@@ -21,7 +20,6 @@ app.use(express.static("public", {
   },
 }));
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX } });
 const baseUrl = (req) => `https://${req.get("host")}`;
 console.log("[destroya] arrancando, data =", DATA);
 
@@ -90,24 +88,21 @@ function limited(ip, max = 20) {
 
 const meta = (f) => path.join(DATA, f + ".json");
 
-app.post("/api/create", upload.single("file"), (req, res) => {
+app.post("/api/create", (req, res) => {
   if (limited(req.ip)) return res.status(429).json({ error: "Espera un momento" });
 
-  let code = "";
-  if (req.file) code = req.file.buffer.toString("utf8");
-  else if (typeof req.body.code === "string") code = req.body.code;
-
+  const code = typeof req.body.code === "string" ? req.body.code : "";
   if (!code.trim()) return res.status(400).json({ error: "No hay código" });
   if (Buffer.byteLength(code) > MAX) return res.status(413).json({ error: "Máximo 512 KB" });
 
-  const obf = req.body.obf !== "0";
+  const obf = req.body.obf !== false;
   const final = obf ? ofuscar(code) : code;
   const id = crypto.randomBytes(5).toString("hex");
 
   fs.writeFileSync(path.join(DATA, id + ".lua"), final);
   fs.writeFileSync(meta(id), JSON.stringify({
     id,
-    name: (req.file && req.file.originalname) || "pegado.txt",
+    name: String(req.body.name || "pegado.txt").slice(0, 80),
     size: Buffer.byteLength(final),
     obf,
     created: Date.now(),
