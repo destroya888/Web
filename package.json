@@ -5,7 +5,6 @@
   "scripts": { "start": "node server.js" },
   "dependencies": {
     "express": "^4.19.2",
-    "multer": "^2.0.1",
     "luamin": "^1.0.4"
   }
 }
