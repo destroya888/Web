@@ -11,12 +11,20 @@ const MAX = 512 * 1024;
 fs.mkdirSync(DATA, { recursive: true });
 
 const app = express();
+app.set("trust proxy", true);
 app.use(express.json({ limit: "1mb" }));
-app.use(express.static("public", { maxAge: "1h" }));
+app.use((req, res, next) => { console.log(req.method, req.url); next(); });
+app.use(express.static("public", {
+  setHeaders: (res, p) => {
+    if (p.endsWith(".html")) res.setHeader("Cache-Control", "no-cache");
+    else res.setHeader("Cache-Control", "public, max-age=604800");
+  },
+}));
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX } });
+const baseUrl = (req) => `https://${req.get("host")}`;
+console.log("[destroya] arrancando, data =", DATA);
 
-/* ---------- ofuscado ---------- */
 function pack(src) {
   const hex = Buffer.from(src, "utf8").toString("hex");
   const parts = hex.match(/.{1,20000}/g) || [];
@@ -30,7 +38,6 @@ function ofuscar(src) {
   catch { return pack(src); }
 }
 
-/* ---------- PNG de ruido ---------- */
 let crcTable = null;
 function crc32(buf) {
   if (!crcTable) {
@@ -72,7 +79,6 @@ function noisePng(w, h) {
   ]);
 }
 
-/* ---------- límite por IP ---------- */
 const hits = new Map();
 function limited(ip, max = 20) {
   const now = Date.now();
@@ -84,7 +90,6 @@ function limited(ip, max = 20) {
 
 const meta = (f) => path.join(DATA, f + ".json");
 
-/* ---------- crear ---------- */
 app.post("/api/create", upload.single("file"), (req, res) => {
   if (limited(req.ip)) return res.status(429).json({ error: "Espera un momento" });
 
@@ -108,32 +113,58 @@ app.post("/api/create", upload.single("file"), (req, res) => {
     created: Date.now(),
   }));
 
-  res.json({ url: `${req.protocol}://${req.get("host")}/r/${id}`, id });
+  console.log("[destroya] creado", id, Buffer.byteLength(final), "bytes");
+  res.json({ url: `${baseUrl(req)}/r/${id}`, id });
 });
 
-/* ---------- servir ---------- */
 app.get("/r/:id", (req, res) => {
   const id = req.params.id.replace(/[^a-z0-9]/g, "");
   const file = path.join(DATA, id + ".lua");
   if (!fs.existsSync(file)) return res.status(404).type("text").send("404");
 
+  const ua = (req.headers["user-agent"] || "").toLowerCase();
   const accept = (req.headers.accept || "").toLowerCase();
-  const wantImage = req.query.raw ? false : req.query.img ? true : accept.includes("text/html");
+
+  let score = 0;
+  if (accept.includes("text/html")) score += 1;
+  if (req.headers["sec-fetch-dest"] === "document") score += 2;
+  if (req.headers["sec-fetch-mode"] === "navigate") score += 2;
+  if (/mozilla|chrome|safari|firefox|edg\//.test(ua)) score += 1;
+  if (/roblox|delta|krnl|fluxus|hydrogen|codex|argon|trigon|wave|synapse|wininet|okhttp|dalvik|httpclient/.test(ua)) score -= 2;
+
+  const wantImage = req.query.img ? true : score >= 3;
+  res.set("Vary", "Accept, User-Agent");
 
   if (wantImage) {
     res.set({ "Content-Type": "image/png", "Cache-Control": "public, max-age=30" });
     return res.end(noisePng(640, 170));
   }
 
+  const body = fs.readFileSync(file);
   res.set({
     "Content-Type": "text/plain; charset=utf-8",
+    "Content-Length": body.length,
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
   });
-  res.end(fs.readFileSync(file));
+  res.end(body);
 });
 
-/* ---------- panel ---------- */
+app.get("/v/:id", (req, res) => {
+  const id = req.params.id.replace(/[^a-z0-9]/g, "");
+  const file = path.join(DATA, id + ".lua");
+  if (!fs.existsSync(file)) return res.status(404).type("text").send("404");
+  const code = fs.readFileSync(file, "utf8")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  res.type("html").send(`<!doctype html><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${id}</title>
+<style>body{margin:0;background:#04070d;color:#cfe6ff;font:13px/1.5 ui-monospace,monospace}
+pre{padding:16px;white-space:pre-wrap;word-break:break-word}
+a{color:#63d2ff;padding:12px 16px;display:inline-block}</style>
+<a href="/r/${id}">/r/${id}</a><pre>${code}</pre>`);
+});
+
 app.get("/admin", (req, res) => res.sendFile(path.join(__dirname, "public/admin.html")));
 
 app.get("/api/stats", (req, res) => {
@@ -164,4 +195,6 @@ app.post("/api/wipe", (req, res) => {
   res.json({ ok: true });
 });
 
-app.listen(process.env.PORT ?? 8080, "0.0.0.0");
+app.listen(process.env.PORT ?? 8080, "0.0.0.0", () => {
+  console.log("[destroya] escuchando en", process.env.PORT ?? 8080);
+});
