@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin</title>
+<style>
+  :root { color-scheme: dark }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 1.5rem; background: #0f0f12; color: #eaeaea }
+  h1 { font-size: 1.2rem; margin: 0 0 1rem }
+  input { width: 100%; box-sizing: border-box; background: #17171c; color: #eaeaea;
+          border: 1px solid #2b2b33; border-radius: 8px; padding: .7rem; margin-bottom: .6rem }
+  button { padding: .55rem .9rem; border-radius: 8px; border: 0; background: #4c6ef5; color: #fff; font-weight: 600 }
+  .del { background: #c0392b }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: .8rem;
+         border-bottom: 1px solid #23232a; padding: .6rem 0; font-size: .82rem }
+  .meta { color: #999; word-break: break-all }
+  #list { margin-top: 1rem }
+  a { color: #8aa }
+</style>
+</head>
+<body>
+  <h1>Borrar pastes</h1>
+  <input id="token" type="password" placeholder="ADMIN_TOKEN">
+  <button id="load">Cargar</button>
+  <button id="wipe" class="del">Borrar todos</button>
+  <div id="list"></div>
+  <p><a href="/">volver</a></p>
+
+<script>
+  const token = document.getElementById("token");
+  const list = document.getElementById("list");
+  token.value = localStorage.getItem("adminToken") || "";
+
+  async function refresh() {
+    localStorage.setItem("adminToken", token.value);
+    list.textContent = "cargando…";
+    const r = await fetch("/api/list?token=" + encodeURIComponent(token.value));
+    const data = await r.json();
+    if (!r.ok) { list.textContent = data.error; return; }
+    list.innerHTML = "";
+    if (!data.items.length) { list.textContent = "no hay nada"; return; }
+
+    for (const it of data.items) {
+      const row = document.createElement("div");
+      row.className = "row";
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = it.id + " · " + Math.round(it.size / 1024) + " KB · " +
+        new Date(it.created).toLocaleString() + (it.obf ? " · ofuscado" : "");
+      const btn = document.createElement("button");
+      btn.className = "del";
+      btn.textContent = "borrar";
+      btn.onclick = async () => {
+        if (!confirm("¿Borrar " + it.id + "?")) return;
+        await fetch("/api/paste/" + it.id + "?token=" + encodeURIComponent(token.value), { method: "DELETE" });
+        refresh();
+      };
+      row.append(meta, btn);
+      list.append(row);
+    }
+  }
+
+  document.getElementById("load").onclick = refresh;
+
+  document.getElementById("wipe").onclick = async () => {
+    if (!confirm("¿Borrar TODOS los pastes?")) return;
+    const r = await fetch("/api/list?token=" + encodeURIComponent(token.value));
+    const data = await r.json();
+    if (!r.ok) return alert(data.error);
+    for (const it of data.items) {
+      await fetch("/api/paste/" + it.id + "?token=" + encodeURIComponent(token.value), { method: "DELETE" });
+    }
+    refresh();
+  };
+</script>
+</body>
+</html>
