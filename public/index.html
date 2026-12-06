@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05080d">
+<meta name="description" content="Sube tu script de Delta, revísalo y compártelo con un enlace que solo los ejecutores pueden leer.">
+<title>Vault Lua · Protege tu script</title>
+<link rel="preconnect" href="https://images.pexels.com">
+<link rel="preconnect" href="https://i.pinimg.com">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div class="bg"></div>
+<div class="veil"></div>
+
+<header class="nav">
+  <a class="brand" href="#top">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 6v6c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V6l-8-4Z"/><path d="m9 12 2 2 4-4" class="tick"/></svg>
+    <span>Vault<b>Lua</b></span>
+  </a>
+  <nav class="nav-links">
+    <a href="#editor">Editor</a>
+    <a href="#reporte">Reporte</a>
+    <a href="#enlace">Enlace</a>
+  </nav>
+  <a class="discord" href="https://discord.gg/ykHwgmQnD" target="_blank" rel="noopener">Discord</a>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <div class="hero-art">
+    <img src="https://i.pinimg.com/474x/bc/41/5d/bc415d476f0a937477f9c1dc673307a5.jpg" alt="Guardián del script">
+    <span class="hero-badge">Anti-robo</span>
+  </div>
+  <div class="hero-copy">
+    <p class="kicker">Delta · Roblox</p>
+    <h1>Tu script, <span>sellado</span>.</h1>
+    <p class="lead">Sube tu archivo, revísalo línea por línea y comparte un enlace que <b>Delta lee</b> pero el navegador no. Si alguien abre la URL, ve tu Discord.</p>
+    <div class="hero-actions">
+      <a class="btn primary" href="#editor">Empezar</a>
+      <a class="btn ghost" href="#como">Cómo funciona</a>
+    </div>
+    <ul class="hero-stats">
+      <li><b>0</b><span>dependencias</span></li>
+      <li><b>3.000</b><span>líneas máx.</span></li>
+      <li><b>HMAC</b><span>firma por enlace</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="panel" id="editor">
+  <div class="panel-head">
+    <div>
+      <p class="kicker">Paso 1</p>
+      <h2>Sube y revisa</h2>
+    </div>
+    <span class="counter" id="counter">0 / 3000</span>
+  </div>
+
+  <label class="drop" id="drop" for="file">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+    <b>Arrastra tu .lua</b>
+    <span>o toca para elegir el archivo</span>
+    <input type="file" id="file" accept=".lua,.txt" hidden>
+  </label>
+
+  <div class="editor-wrap">
+    <div class="gutter" id="gutter" aria-hidden="true">1</div>
+    <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="-- pega aquí tu script o sube el archivo"></textarea>
+  </div>
+
+  <div class="toolbar">
+    <button class="btn primary" id="analyze">Analizar código</button>
+    <button class="btn ghost" id="example">Ejemplo con fallos</button>
+    <button class="btn ghost" id="clear">Limpiar</button>
+  </div>
+  <p class="hint" id="hint">El análisis es local al servidor: detecta estructura rota, menús mal armados, fugas y errores de rendimiento.</p>
+</section>
+
+<section class="panel" id="reporte" hidden>
+  <div class="panel-head">
+    <div>
+      <p class="kicker">Paso 2</p>
+      <h2>Reporte crítico</h2>
+    </div>
+    <button class="btn ghost small" id="copyReport">Copiar errores</button>
+  </div>
+
+  <div class="score-row">
+    <div class="ring" id="ring"><span id="score">0</span></div>
+    <div class="score-copy">
+      <b id="verdict">—</b>
+      <p id="purpose">—</p>
+      <p class="meta" id="meta">—</p>
+    </div>
+  </div>
+
+  <div class="chips" id="chips"></div>
+  <div class="findings" id="findings"></div>
+  <div class="good" id="good"></div>
+  <details class="funcs" id="funcs" hidden>
+    <summary>Revisión función por función</summary>
+    <div id="funcList"></div>
+  </details>
+</section>
+
+<section class="panel" id="enlace">
+  <div class="panel-head">
+    <div>
+      <p class="kicker">Paso 3</p>
+      <h2>Genera el enlace</h2>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <label class="field">
+      <span>Nombre del archivo</span>
+      <input id="name" placeholder="mi-menu.lua" maxlength="64">
+    </label>
+    <label class="field">
+      <span>Caducidad</span>
+      <select id="days">
+        <option value="0">Sin caducidad</option>
+        <option value="7">7 días</option>
+        <option value="30" selected>30 días</option>
+        <option value="90">90 días</option>
+      </select>
+    </label>
+  </div>
+
+  <label class="field">
+    <span>Usos máximos (0 = ilimitado)</span>
+    <input id="maxUses" type="number" min="0" max="100000" value="0" inputmode="numeric">
+  </label>
+
+  <button class="btn primary wide" id="publish">Publicar con protección</button>
+  <p class="hint">El archivo se ofusca y se firma. Navegadores reciben la página del cazador; Delta recibe el Lua.</p>
+
+  <div class="result" id="result" hidden>
+    <div class="result-head"><b>Enlace protegido</b><button class="btn ghost small" id="copyLink">Copiar</button></div>
+    <code id="link"></code>
+    <div class="result-head"><b>Cargador para Delta</b><button class="btn ghost small" id="copyLoader">Copiar</button></div>
+    <pre id="loader"></pre>
+    <div class="result-head"><b>Lo que ve un ladrón</b><button class="btn ghost small" id="openPreview">Abrir</button></div>
+    <iframe id="preview" title="Vista del cazador" loading="lazy"></iframe>
+  </div>
+</section>
+
+<section class="panel" id="como">
+  <p class="kicker">Transparencia</p>
+  <h2>Cómo funciona</h2>
+  <div class="faq">
+    <details><summary>¿Por qué no puedo leer el código en el navegador?</summary><p>La ruta del script compara el User-Agent. Delta y otros ejecutores mandan firma de ejecutor; Chrome y Safari no. Mismo enlace, respuestas distintas.</p></details>
+    <details><summary>¿Se puede saltar con curl o cambiando a raw?</summary><p>No hay ruta raw. Con un token válido y UA de navegador solo obtienes la página del cazador. El código va ofuscado y con cadenas codificadas en bytes.</p></details>
+    <details><summary>¿Qué hace el analizador?</summary><p>Tokeniza el Lua, verifica bloques, `then`, `until`, y revisa el propósito real del script: si construye un menú, comprueba Parent, ResetOnSpawn, AnchorPoint, Connect y yield.</p></details>
+    <details><summary>¿Es gratis?</summary><p>Sí. Sin cuentas ni cuotas de pago. Hay límites suaves por IP para evitar abuso del host.</p></details>
+    <details><summary>¿Los enlaces caducan?</summary><p>Solo si eliges caducidad o usos máximos. La firma HMAC impide generar enlaces válidos sin pasar por la web.</p></details>
+  </div>
+</section>
+
+<section class="cta-band">
+  <img src="https://images6.alphacoders.com/805/thumb-350-805843.webp" alt="Guardián">
+  <div>
+    <h2>Únete al Discord</h2>
+    <p>Scripts completos, soporte y avisos de nuevos lanzamientos.</p>
+    <a class="btn primary" href="https://discord.gg/ykHwgmQnD" target="_blank" rel="noopener">Entrar</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <p>Vault Lua · protección de scripts para Delta</p>
+  <a href="https://discord.gg/ykHwgmQnD" target="_blank" rel="noopener">discord.gg/ykHwgmQnD</a>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="/js/app.js" defer></script>
+</body>
+</html>
