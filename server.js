@@ -1,20 +1,19 @@
 'use strict';
 const http = require('node:http');
-const path = require('node:path');
-const crypto = require('node:crypto');
 const store = require('./lib/store');
 const token = require('./lib/token');
 const { analyze, toText, MAX_LINES } = require('./lib/lua/analyzer');
 const { build } = require('./lib/lua/minify');
 const steal = require('./lib/pages/steal');
 const staticFiles = require('./lib/http/static');
-const { isExecutor } = require('./lib/http/agent');
+const { isExecutorRequest } = require('./lib/http/agent');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const MAX_BODY = 1024 * 1024;
 const DISCORD = process.env.DISCORD_INVITE || 'https://discord.gg/ykHwgmQnD';
 const SITE = (process.env.SITE_URL || '').replace(/\/+$/, '');
+const VARY = 'User-Agent, Accept, Sec-Fetch-Mode, Sec-Fetch-Dest';
 
 const buckets = new Map();
 
@@ -39,6 +38,18 @@ function base(req) {
   if (SITE) return SITE;
   const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
   return proto + '://' + (req.headers.host || 'localhost:' + PORT);
+}
+
+function b64(text) {
+  return Buffer.from(text, 'utf8').toString('base64');
+}
+
+function loaderFor(url) {
+  const size = Math.ceil(url.length / 3);
+  const a = b64(url.slice(0, size));
+  const b = b64(url.slice(size, size * 2));
+  const c = b64(url.slice(size * 2));
+  return 'local h=game:GetService("HttpService")\nlocal u=h:Base64Decode("' + a + '")..h:Base64Decode("' + b + '")..h:Base64Decode("' + c + '")\nloadstring(game:HttpGet(u))()';
 }
 
 function send(res, status, body, type, extra) {
@@ -77,8 +88,8 @@ function parseJson(raw) {
 }
 
 function cleanName(name) {
-  const base = String(name || 'script.lua').split(/[\\/]/).pop().trim();
-  const safe = base.replace(/[^\w.\- ]+/g, '_').slice(0, 64) || 'script.lua';
+  const raw = String(name || 'script.lua').split(/[\\/]/).pop().trim();
+  const safe = raw.replace(/[^\w.\- ]+/g, '_').slice(0, 64) || 'script.lua';
   return /\.lua$/i.test(safe) ? safe : safe + '.lua';
 }
 
@@ -130,10 +141,18 @@ async function handlePublish(req, res) {
   });
 
   const sig = token.sign(id, expires);
-  const url = base(req) + '/s/' + id + (expires ? '?t=' + sig + '&e=' + expires : '?t=' + sig);
-  const loader = 'local ok, err = pcall(function()\n    loadstring(game:HttpGet("' + url + '"))()\nend)\nif not ok then warn("[Vault] " .. tostring(err)) end';
+  const url = base(req) + '/s/' + id + '?t=' + sig + '&e=' + expires;
 
-  return json(res, 200, { ok: true, id, name, url, loader, lines, size: Buffer.byteLength(code), score: report.score || 0 });
+  return json(res, 200, {
+    ok: true,
+    id,
+    name,
+    url,
+    loader: loaderFor(url),
+    lines,
+    size: Buffer.byteLength(code),
+    score: report.score || 0
+  });
 }
 
 function handleScript(req, res, url) {
@@ -142,24 +161,28 @@ function handleScript(req, res, url) {
   const doc = store.get(id);
   const ua = req.headers['user-agent'] || '';
 
-  if (!doc) return send(res, 404, steal.page({ mode: 'missing', name: id, discord: DISCORD }), 'text/html; charset=utf-8');
-  if (doc.expires && Date.now() > doc.expires) return send(res, 410, steal.page({ mode: 'expired', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8');
-  if (doc.maxUses && doc.uses >= doc.maxUses) return send(res, 429, steal.page({ mode: 'expired', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8');
+  if (!doc) return send(res, 404, steal.page({ mode: 'missing', name: id, discord: DISCORD }), 'text/html; charset=utf-8', { vary: VARY });
+  if (doc.expires && Date.now() > doc.expires) return send(res, 410, steal.page({ mode: 'expired', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8', { vary: VARY });
+  if (doc.maxUses && doc.uses >= doc.maxUses) return send(res, 429, steal.page({ mode: 'expired', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8', { vary: VARY });
 
-  const exp = doc.expires || Number(url.searchParams.get('e') || 0);
+  const exp = doc.expires || 0;
   const sig = url.searchParams.get('t') || '';
-  if (doc.expires && !token.verify(doc.id, doc.expires, sig)) {
-    return send(res, 403, steal.page({ mode: 'invalid', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8');
-  }
-  if (!doc.expires && sig && !token.verify(doc.id, Number(url.searchParams.get('e') || 0), sig)) {
-    return send(res, 403, steal.page({ mode: 'invalid', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8');
+  if (!token.verify(doc.id, exp, sig)) {
+    return send(res, 403, steal.page({ mode: 'invalid', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8', { vary: VARY });
   }
 
-  if (!isExecutor(ua)) {
+  if (!isExecutorRequest(req)) {
     doc.humans++;
     store.update(doc.id, { humans: doc.humans });
-    const loader = 'loadstring(game:HttpGet("' + base(req) + '/s/' + doc.id + (sig ? '?t=' + sig + '&e=' + exp : '') + '"))()';
-    return send(res, 200, steal.page({ mode: 'locked', name: doc.name, lines: doc.lines, size: doc.size, loader, discord: DISCORD }), 'text/html; charset=utf-8', { vary: 'User-Agent' });
+    const urlFull = base(req) + '/s/' + doc.id + '?t=' + sig + '&e=' + exp;
+    return send(res, 200, steal.page({
+      mode: 'locked',
+      name: doc.name,
+      lines: doc.lines,
+      size: doc.size,
+      loader: loaderFor(urlFull),
+      discord: DISCORD
+    }), 'text/html; charset=utf-8', { vary: VARY, 'x-vault': 'human' });
   }
 
   doc.uses++;
@@ -167,7 +190,8 @@ function handleScript(req, res, url) {
   store.update(doc.id, { uses: doc.uses, bots: doc.bots });
 
   return send(res, 200, doc.code, 'text/plain; charset=utf-8', {
-    vary: 'User-Agent',
+    vary: VARY,
+    'x-vault': 'exec',
     'content-disposition': 'inline; filename="' + doc.name.replace(/"/g, '') + '"'
   });
 }
@@ -185,7 +209,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 404, { ok: false, error: 'Ruta no encontrada.' });
     }
 
-    if (pathname.startsWith('/s/')) return handleScript(req, res, url);
+    if (pathname === '/s' || pathname.startsWith('/s/')) return handleScript(req, res, url);
 
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (staticFiles.serve(req, res, pathname, pathname === '/' ? 'no-cache' : undefined)) return;
