@@ -1,4 +1,3 @@
-
 'use strict';
 const http = require('node:http');
 const store = require('./lib/store');
@@ -7,14 +6,13 @@ const { analyze, toText, MAX_LINES } = require('./lib/lua/analyzer');
 const { build } = require('./lib/lua/minify');
 const steal = require('./lib/pages/steal');
 const staticFiles = require('./lib/http/static');
-const { isBrowser } = require('./lib/http/agent');
+const { isExecutor } = require('./lib/http/agent');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const MAX_BODY = 1024 * 1024;
 const DISCORD = process.env.DISCORD_INVITE || 'https://discord.gg/ykHwgmQnD';
 const SITE = (process.env.SITE_URL || '').replace(/\/+$/, '');
-const VARY = 'User-Agent, Accept, Sec-Fetch-Mode, Sec-Fetch-Dest';
 
 const buckets = new Map();
 
@@ -154,17 +152,17 @@ function handleScript(req, res, url) {
   const id = parts[1] || '';
   const doc = store.get(id);
 
-  if (!doc) return send(res, 404, steal.page({ mode: 'missing', name: id, discord: DISCORD }), 'text/html; charset=utf-8', { vary: VARY });
-  if (doc.expires && Date.now() > doc.expires) return send(res, 410, steal.page({ mode: 'expired', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8', { vary: VARY });
-  if (doc.maxUses && doc.uses >= doc.maxUses) return send(res, 429, steal.page({ mode: 'expired', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8', { vary: VARY });
+  if (!doc) return send(res, 404, steal.page({ mode: 'missing', name: id, discord: DISCORD }), 'text/html; charset=utf-8', { vary: 'User-Agent' });
+  if (doc.expires && Date.now() > doc.expires) return send(res, 410, steal.page({ mode: 'expired', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8', { vary: 'User-Agent' });
+  if (doc.maxUses && doc.uses >= doc.maxUses) return send(res, 429, steal.page({ mode: 'expired', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8', { vary: 'User-Agent' });
 
   const exp = doc.expires || 0;
   const sig = url.searchParams.get('t') || '';
   if (!token.verify(doc.id, exp, sig)) {
-    return send(res, 403, steal.page({ mode: 'invalid', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8', { vary: VARY });
+    return send(res, 403, steal.page({ mode: 'invalid', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8', { vary: 'User-Agent' });
   }
 
-  if (isBrowser(req)) {
+  if (!isExecutor(req.headers['user-agent'] || '')) {
     doc.humans++;
     store.update(doc.id, { humans: doc.humans });
     const full = base(req) + '/s/' + doc.id + '?t=' + sig + '&e=' + exp;
@@ -175,25 +173,22 @@ function handleScript(req, res, url) {
       size: doc.size,
       loader: loaderFor(full),
       discord: DISCORD
-    }), 'text/html; charset=utf-8', { vary: VARY, 'x-vault': 'human' });
+    }), 'text/html; charset=utf-8', { vary: 'User-Agent', 'x-vault': 'human' });
   }
 
   doc.uses++;
   doc.bots++;
   store.update(doc.id, { uses: doc.uses, bots: doc.bots });
 
-  return send(res, 200, doc.code, 'text/plain; charset=utf-8', { vary: VARY, 'x-vault': 'exec' });
+  return send(res, 200, doc.code, 'text/plain; charset=utf-8', { vary: 'User-Agent', 'x-vault': 'exec' });
 }
 
 function handleCheck(req, res) {
   const ua = req.headers['user-agent'] || '';
-  const browser = isBrowser(req);
+  const exec = isExecutor(ua);
   return json(res, 200, {
-    veredicto: browser ? 'navegador: recibirias la imagen' : 'ejecutor: recibirias el lua',
+    veredicto: exec ? 'ejecutor: recibirias el lua' : 'navegador: recibirias la imagen',
     ua,
-    secFetchMode: req.headers['sec-fetch-mode'] || null,
-    secFetchDest: req.headers['sec-fetch-dest'] || null,
-    accept: req.headers['accept'] || null,
     host: base(req)
   });
 }
