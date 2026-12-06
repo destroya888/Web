@@ -13,7 +13,6 @@ const { isExecutor } = require('./lib/http/agent');
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const MAX_BODY = 1024 * 1024;
-const MAX_LINES = MAX_LINES || 3000;
 const DISCORD = process.env.DISCORD_INVITE || 'https://discord.gg/ykHwgmQnD';
 const SITE = (process.env.SITE_URL || '').replace(/\/+$/, '');
 
