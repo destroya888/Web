@@ -1,3 +1,4 @@
+
 'use strict';
 const http = require('node:http');
 const store = require('./lib/store');
@@ -6,7 +7,7 @@ const { analyze, toText, MAX_LINES } = require('./lib/lua/analyzer');
 const { build } = require('./lib/lua/minify');
 const steal = require('./lib/pages/steal');
 const staticFiles = require('./lib/http/static');
-const { isExecutorRequest } = require('./lib/http/agent');
+const { isBrowser } = require('./lib/http/agent');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -36,20 +37,13 @@ function ip(req) {
 
 function base(req) {
   if (SITE) return SITE;
-  const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
-  return proto + '://' + (req.headers.host || 'localhost:' + PORT);
-}
-
-function b64(text) {
-  return Buffer.from(text, 'utf8').toString('base64');
+  const host = req.headers.host || 'localhost:' + PORT;
+  const proto = (req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || (/localhost|127\.0\.0\.1/.test(host) ? 'http' : 'https');
+  return proto + '://' + host;
 }
 
 function loaderFor(url) {
-  const size = Math.ceil(url.length / 3);
-  const a = b64(url.slice(0, size));
-  const b = b64(url.slice(size, size * 2));
-  const c = b64(url.slice(size * 2));
-  return 'local h=game:GetService("HttpService")\nlocal u=h:Base64Decode("' + a + '")..h:Base64Decode("' + b + '")..h:Base64Decode("' + c + '")\nloadstring(game:HttpGet(u))()';
+  return 'loadstring(game:HttpGet("' + url + '"))()';
 }
 
 function send(res, status, body, type, extra) {
@@ -159,7 +153,6 @@ function handleScript(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean);
   const id = parts[1] || '';
   const doc = store.get(id);
-  const ua = req.headers['user-agent'] || '';
 
   if (!doc) return send(res, 404, steal.page({ mode: 'missing', name: id, discord: DISCORD }), 'text/html; charset=utf-8', { vary: VARY });
   if (doc.expires && Date.now() > doc.expires) return send(res, 410, steal.page({ mode: 'expired', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8', { vary: VARY });
@@ -171,16 +164,16 @@ function handleScript(req, res, url) {
     return send(res, 403, steal.page({ mode: 'invalid', name: doc.name, discord: DISCORD }), 'text/html; charset=utf-8', { vary: VARY });
   }
 
-  if (!isExecutorRequest(req)) {
+  if (isBrowser(req)) {
     doc.humans++;
     store.update(doc.id, { humans: doc.humans });
-    const urlFull = base(req) + '/s/' + doc.id + '?t=' + sig + '&e=' + exp;
+    const full = base(req) + '/s/' + doc.id + '?t=' + sig + '&e=' + exp;
     return send(res, 200, steal.page({
       mode: 'locked',
       name: doc.name,
       lines: doc.lines,
       size: doc.size,
-      loader: loaderFor(urlFull),
+      loader: loaderFor(full),
       discord: DISCORD
     }), 'text/html; charset=utf-8', { vary: VARY, 'x-vault': 'human' });
   }
@@ -189,10 +182,19 @@ function handleScript(req, res, url) {
   doc.bots++;
   store.update(doc.id, { uses: doc.uses, bots: doc.bots });
 
-  return send(res, 200, doc.code, 'text/plain; charset=utf-8', {
-    vary: VARY,
-    'x-vault': 'exec',
-    'content-disposition': 'inline; filename="' + doc.name.replace(/"/g, '') + '"'
+  return send(res, 200, doc.code, 'text/plain; charset=utf-8', { vary: VARY, 'x-vault': 'exec' });
+}
+
+function handleCheck(req, res) {
+  const ua = req.headers['user-agent'] || '';
+  const browser = isBrowser(req);
+  return json(res, 200, {
+    veredicto: browser ? 'navegador: recibirias la imagen' : 'ejecutor: recibirias el lua',
+    ua,
+    secFetchMode: req.headers['sec-fetch-mode'] || null,
+    secFetchDest: req.headers['sec-fetch-dest'] || null,
+    accept: req.headers['accept'] || null,
+    host: base(req)
   });
 }
 
@@ -202,6 +204,7 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (pathname === '/healthz') return send(res, 200, 'ok');
+    if (pathname === '/api/check') return handleCheck(req, res);
 
     if (pathname.startsWith('/api/')) {
       if (req.method === 'POST' && pathname === '/api/analyze') return await handleAnalyze(req, res);
